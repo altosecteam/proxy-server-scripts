@@ -1,29 +1,32 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  새 Windows 서버: Docker 확인, ALTOSEC_* 시스템 변수, 방화벽 80, GitHub self-hosted runner 설치·등록, Local System + docker-users(SYSTEM).
+  New Windows server: verify Docker, set ALTOSEC_* system variables, open firewall TCP 80, install and register GitHub self-hosted runner, configure Local System + docker-users (SYSTEM).
 
 .DESCRIPTION
-  비공개 GHCR 정책: 컨테이너 기동은 GitHub Deploy 워크플로를 실행한다.
-  파라미터 없이 실행(예: iex(irm raw URL))하면 필수 값은 Read-Host 로 묻는다.
+  Private GHCR policy: container startup is handled exclusively by the GitHub Deploy workflow.
+  When run without parameters (e.g. via iex(irm raw URL)), required values are prompted interactively via Read-Host.
 
 .PARAMETER DeployDomainFqdn
-  공개 FQDN. 비우면 대화형 입력.
+  Public FQDN. If empty, prompted interactively.
 
 .PARAMETER RunnerName
-  러너 고유 이름. 비우면 대화형 입력.
+  Unique runner name on GitHub. If empty, prompted interactively.
 
 .PARAMETER RegistrationToken
-  GitHub 등록 토큰. 비우면 대화형 입력.
+  GitHub runner registration token. If empty, prompted interactively.
 
 .PARAMETER RepoUrl
-  기본 https://github.com/alto-sec/Altosec-proxy-server (Enter 유지)
+  Default: https://github.com/alto-sec/Altosec-proxy-server (press Enter to keep)
 
 .PARAMETER RunnerRoot
-  기본 C:\actions-runner
+  Default: C:\actions-runner
 
 .PARAMETER DeployDir
-  기본 C:\altosec-deploy
+  Default: C:\altosec-deploy
+
+.PARAMETER AcmeContactEmail
+  Let's Encrypt ACME contact email (not stored as a system env var). If empty, prompted interactively. Saved only to acme-contact-email.txt in the deploy root.
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +35,8 @@ param(
     [string] $RegistrationToken = '',
     [string] $RepoUrl = '',
     [string] $RunnerRoot = '',
-    [string] $DeployDir = ''
+    [string] $DeployDir = '',
+    [string] $AcmeContactEmail = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,18 +71,33 @@ if ([string]::IsNullOrWhiteSpace($RunnerRoot)) {
 if ([string]::IsNullOrWhiteSpace($DeployDir)) {
     $DeployDir = Read-WithDefault -Prompt 'Deploy extract folder (ALTOSEC_DEPLOY_DIR)' -Default 'C:\altosec-deploy'
 }
+if ([string]::IsNullOrWhiteSpace($AcmeContactEmail)) {
+    $AcmeContactEmail = Read-WithDefault -Prompt "Let's Encrypt ACME contact email (saved to deploy folder only, not system env)" -Default 'altosecteam@gmail.com'
+}
 
 if ([string]::IsNullOrWhiteSpace($DeployDomainFqdn)) { throw 'FQDN is required.' }
 if ([string]::IsNullOrWhiteSpace($RunnerName)) { throw 'Runner name is required.' }
 if ([string]::IsNullOrWhiteSpace($RegistrationToken)) { throw 'Registration token is required.' }
+$RunnerName = $RunnerName.Trim()
+$AcmeContactEmail = $AcmeContactEmail.Trim()
+if ([string]::IsNullOrWhiteSpace($AcmeContactEmail)) { throw 'ACME contact email is required.' }
+if ($AcmeContactEmail -match '(?i)@example\.(com|org|net)$') {
+    throw "Let's Encrypt rejects @example.com / .org / .net for ACME contacts. Use a real mailbox."
+}
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    throw 'Docker CLI 가 없습니다. Docker Desktop 설치·기동 후 docker version 으로 확인하세요.'
+    throw 'Docker CLI not found. Install and start Docker Desktop, then verify with: docker version'
 }
 
 [Environment]::SetEnvironmentVariable('ALTOSEC_DEPLOY_DOMAIN', $DeployDomainFqdn.Trim(), 'Machine')
 [Environment]::SetEnvironmentVariable('ALTOSEC_DEPLOY_DIR', $DeployDir.Trim(), 'Machine')
-Write-Host "Machine env: ALTOSEC_DEPLOY_DOMAIN=$($DeployDomainFqdn.Trim()) ALTOSEC_DEPLOY_DIR=$($DeployDir.Trim())"
+Write-Host "Set machine env: ALTOSEC_DEPLOY_DOMAIN=$($DeployDomainFqdn.Trim()) ALTOSEC_DEPLOY_DIR=$($DeployDir.Trim())"
+
+$deployRoot = $DeployDir.Trim()
+[void][System.IO.Directory]::CreateDirectory($deployRoot)
+$acmePath = Join-Path $deployRoot 'acme-contact-email.txt'
+[System.IO.File]::WriteAllText($acmePath, $AcmeContactEmail, [System.Text.UTF8Encoding]::new($false))
+Write-Host "Saved ACME contact for Deploy workflow: $acmePath (not stored in system environment variables)."
 
 try {
     Add-LocalGroupMember -Group 'docker-users' -Member 'NT AUTHORITY\SYSTEM'
@@ -130,4 +149,4 @@ Get-CimInstance Win32_Service -Filter "Name LIKE 'actions.runner%'" | ForEach-Ob
 }
 
 Get-Service 'actions.runner*' | Restart-Service
-Write-Host 'Done. GitHub → Runners 에서 Idle 인지 확인한 뒤 Deploy 워크플로를 실행하세요.'
+Write-Host 'Done. Confirm the runner shows Idle in GitHub -> Settings -> Runners, then trigger the Deploy workflow.'

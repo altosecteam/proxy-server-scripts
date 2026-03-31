@@ -1,14 +1,14 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-  운영 중 배포 FQDN 변경: ALTOSEC_DEPLOY_DOMAIN 시스템 변수 + GitHub Actions Runner 서비스 재시작.
+  Update the deployment FQDN on a running server: set ALTOSEC_DEPLOY_DOMAIN system variable and restart the GitHub Actions Runner service.
 
 .DESCRIPTION
-  비공개 GHCR 정책: TLS·pull·compose 는 GitHub Actions Deploy workflow_dispatch 만 사용.
-  파라미터 없이 실행(예: iex(irm raw URL))하면 Read-Host 로 새 FQDN 을 묻는다.
+  Private GHCR policy: TLS, pull, and compose operations are handled exclusively by the GitHub Actions Deploy workflow_dispatch.
+  When run without parameters (e.g. via iex(irm raw URL)), the new FQDN is prompted interactively via Read-Host.
 
 .PARAMETER NewFqdn
-  새 공개 FQDN. 비우면 대화형 입력.
+  New public FQDN. If empty, prompted interactively.
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +32,7 @@ Write-Host 'Runner service restarted.'
 
 Write-Host @'
 
-다음 단계 (필수): GitHub → Actions → Deploy (self-hosted Windows) → workflow_dispatch
-  • 비공개 GHCR: 이 잡만 docker login + pull + start-with-tls.ps1 + compose 를 수행합니다.
+Next step (required): GitHub -> Actions -> Deploy (self-hosted Windows) -> workflow_dispatch
+  * Private GHCR: this job is the only path for docker login + pull + start-with-tls.ps1 + compose up.
 
 '@
